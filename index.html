@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R4 – SCM Design Progress</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="data.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #f5f4f0;
+    --surface:   #ffffff;
+    --surface2:  #f0eeea;
+    --border:    rgba(0,0,0,.09);
+    --text:      #1a1a18;
+    --muted:     #6b6b67;
+    --hint:      #9e9d99;
+    --green:     #3b6d11; --green-bg: #eaf3de;
+    --blue:      #0c447c; --blue-bg:  #e6f1fb;
+    --purple:    #3c3489; --purple-bg:#eeedfe;
+    --amber:     #633806; --amber-bg: #faeeda;
+    --gray:      #444441; --gray-bg:  #f1efe8;
+    --red:       #791f1f; --red-bg:   #fcebeb;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:       #1a1a18;
+      --surface:  #242422;
+      --surface2: #2c2c2a;
+      --border:   rgba(255,255,255,.09);
+      --text:     #f0eeea;
+      --muted:    #9e9d99;
+      --hint:     #6b6b67;
+      --green:    #c0dd97; --green-bg: #27500a;
+      --blue:     #85b7eb; --blue-bg:  #0c447c;
+      --purple:   #afa9ec; --purple-bg:#3c3489;
+      --amber:    #fac775; --amber-bg: #633806;
+      --gray:     #d3d1c7; --gray-bg:  #444441;
+      --red:      #f09595; --red-bg:   #791f1f;
+    }
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  .page { max-width: 1100px; margin: 0 auto; padding: 2rem 1.5rem; }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    margin-bottom: 1.75rem;
+    padding-bottom: 1.25rem;
+    border-bottom: 0.5px solid var(--border);
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .header h1 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+  .header p  { font-size: 12px; color: var(--hint); margin-top: 4px; }
+  .updated-badge {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--surface2);
+    border: 0.5px solid var(--border);
+    border-radius: 20px;
+    padding: 4px 12px;
+    white-space: nowrap;
+  }
+
+  /* ── KPI row ── */
+  .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 1.5rem; }
+  .kpi {
+    background: var(--surface2);
+    border-radius: var(--radius-md);
+    padding: .9rem 1rem;
+    cursor: pointer;
+    transition: transform .12s, opacity .12s;
+    user-select: none;
+  }
+  .kpi:hover { transform: translateY(-2px); opacity: .85; }
+  .kpi-label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .kpi-val   { font-size: 28px; font-weight: 700; line-height: 1; }
+  .kpi-sub   { font-size: 11px; margin-top: 5px; color: var(--muted); }
+  .kv-total  { color: var(--text); }
+  .kv-done   { color: var(--green); }
+  .kv-late   { color: var(--red); }
+  .kv-track  { color: var(--blue); }
+  .kv-hold   { color: var(--amber); }
+
+  /* ── Chart grid ── */
+  .charts-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
+  .chart-card {
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.1rem;
+  }
+  .card-title {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .chart-wrap  { position: relative; height: 195px; cursor: pointer; }
+  .bar-wrap    { position: relative; height: 240px; cursor: pointer; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .legend span { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+  /* ── Drilldown ── */
+  .drilldown {
+    display: none;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.1rem;
+    margin-top: 14px;
+  }
+  .drilldown.open { display: block; }
+  .drill-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .drill-header h2 { font-size: 14px; font-weight: 600; }
+  .drill-header .count { font-size: 12px; color: var(--muted); margin-left: 6px; font-weight: 400; }
+  .close-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 20px; line-height: 1;
+    padding: 0 4px; border-radius: 4px;
+  }
+  .close-btn:hover { background: var(--surface2); }
+
+  .tbl-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; border-radius: var(--radius-sm); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th {
+    text-align: left; padding: 6px 10px;
+    background: var(--surface2);
+    color: var(--muted);
+    font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+    position: sticky; top: 0; z-index: 1;
+    border-bottom: 0.5px solid var(--border);
+  }
+  td { padding: 7px 10px; border-bottom: 0.5px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface2); }
+  .id-col { color: var(--hint); font-size: 11px; white-space: nowrap; }
+  .title-col { min-width: 220px; max-width: 320px; }
+
+  /* ── Badges ── */
+  .badge {
+    display: inline-block; padding: 2px 8px;
+    border-radius: 20px; font-size: 10px; font-weight: 600;
+    white-space: nowrap; letter-spacing: .02em;
+  }
+  .b-complete { background: var(--green-bg); color: var(--green); }
+  .b-review   { background: var(--blue-bg);  color: var(--blue); }
+  .b-signoff  { background: var(--purple-bg);color: var(--purple); }
+  .b-draft    { background: var(--amber-bg); color: var(--amber); }
+  .b-new      { background: var(--gray-bg);  color: var(--gray); }
+  .b-hold     { background: var(--red-bg);   color: var(--red); }
+  .b-overdue  { background: var(--red-bg);   color: var(--red); }
+  .b-ontime   { background: var(--green-bg); color: var(--green); }
+  .b-ontrack  { background: var(--blue-bg);  color: var(--blue); }
+
+  /* ── Responsive ── */
+  @media (max-width: 700px) {
+    .charts-top { grid-template-columns: 1fr; }
+    .kpi-row    { grid-template-columns: repeat(2, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="header">
+    <div>
+      <h1>R4 – SCM Design Progress</h1>
+      <p>Peak Phase 1 · Supply Chain deliverables tracker</p>
+    </div>
+    <span class="updated-badge" id="updatedBadge">Loading…</span>
+  </div>
+
+  <div class="kpi-row">
+    <div class="kpi" onclick="drillFilter('all')">
+      <div class="kpi-label">Total</div>
+      <div class="kpi-val kv-total" id="kTotal">—</div>
+      <div class="kpi-sub">all deliverables</div>
+    </div>
+    <div class="kpi" onclick="drillFilter('complete')">
+      <div class="kpi-label">Complete</div>
+      <div class="kpi-val kv-done" id="kDone">—</div>
+      <div class="kpi-sub" id="kDonePct">—</div>
+    </div>
+    <div class="kpi" onclick="drillFilter('overdue')">
+      <div class="kpi-label">Overdue</div>
+      <div class="kpi-val kv-late" id="kLate">—</div>
+      <div class="kpi-sub" id="kLatePct">—</div>
+    </div>
+    <div class="kpi" onclick="drillFilter('on_track')">
+      <div class="kpi-label">On track</div>
+      <div class="kpi-val kv-track" id="kTrack">—</div>
+      <div class="kpi-sub">open, not overdue</div>
+    </div>
+    <div class="kpi" onclick="drillFilter('on_hold')">
+      <div class="kpi-label">On hold</div>
+      <div class="kpi-val kv-hold" id="kHold">—</div>
+      <div class="kpi-sub">blocked items</div>
+    </div>
+  </div>
+
+  <div class="charts-top">
+    <div class="chart-card">
+      <div class="card-title">% by status</div>
+      <div class="chart-wrap">
+        <canvas id="statusChart"
+          role="img"
+          aria-label="Donut chart showing deliverable count by workflow status"></canvas>
+      </div>
+      <div class="legend" id="statusLegend"></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="card-title">On time vs overdue</div>
+      <div class="chart-wrap">
+        <canvas id="timeChart"
+          role="img"
+          aria-label="Donut chart showing on-time vs overdue vs complete deliverables"></canvas>
+      </div>
+      <div class="legend" id="timeLegend"></div>
+    </div>
+
+    <div class="chart-card">
+      <div class="card-title">% by type (RICEFW)</div>
+      <div class="chart-wrap">
+        <canvas id="ricefwChart"
+          role="img"
+          aria-label="Donut chart showing deliverable split by RICEFW type"></canvas>
+      </div>
+      <div class="legend" id="ricefwLegend"></div>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="card-title">Deliverables by assignee — stacked by status</div>
+    <div class="bar-wrap">
+      <canvas id="assigneeChart"
+        role="img"
+        aria-label="Stacked bar chart showing deliverable count per assignee, coloured by status"></canvas>
+    </div>
+    <div class="legend" id="assigneeLegend"></div>
+  </div>
+
+  <div class="drilldown" id="drilldown">
+    <div class="drill-header">
+      <div>
+        <span id="drillTitle" style="font-size:14px;font-weight:600"></span>
+        <span class="count" id="drillCount"></span>
+      </div>
+      <button class="close-btn" onclick="closeDrill()" aria-label="Close">×</button>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Assignee</th>
+            <th>Type</th>
+            <th>State</th>
+            <th>Target date</th>
+            <th>Timing</th>
+          </tr>
+        </thead>
+        <tbody id="drillBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ── Helpers ── */
+const STATE_COLORS = {
+  'Complete':   '#639922',
+  'In Review':  '#378ADD',
+  'In Signoff': '#7F77DD',
+  'In Draft':   '#EF9F27',
+  'New':        '#888780',
+  'On Hold':    '#E24B4A',
+};
+const STATE_BADGE = {
+  'Complete':   'b-complete',
+  'In Review':  'b-review',
+  'In Signoff': 'b-signoff',
+  'In Draft':   'b-draft',
+  'New':        'b-new',
+  'On Hold':    'b-hold',
+};
+const RICEFW_COLORS = {
+  '2 - Interface':      '#534AB7',
+  '4 - Enhancement':    '#1D9E75',
+  '3 - Conversion':     '#D85A30',
+  '5 - Form':           '#BA7517',
+  '1 - Report':         '#888780',
+  '7 - Configuration':  '#B4B2A9',
+};
+const SHORT_NAMES = {
+  'm varatharajan varatharajan': 'M. Varatharajan',
+};
+
+function pct(n, total) { return Math.round(n / total * 100); }
+
+function stateBadge(s) {
+  return `<span class="badge ${STATE_BADGE[s] || 'b-new'}">${s}</span>`;
+}
+function timingBadge(r) {
+  if (r.is_complete) return '<span class="badge b-ontime">Complete</span>';
+  if (r.is_overdue)  return '<span class="badge b-overdue">Overdue</span>';
+  return '<span class="badge b-ontrack">On track</span>';
+}
+
+function makeLegend(containerId, labels, colors, values, total) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = labels.map((l, i) =>
+    `<span><span class="swatch" style="background:${colors[i]}"></span>${l} ${values[i]} (${pct(values[i], total)}%)</span>`
+  ).join('');
+}
+
+function renderTable(rows) {
+  const body = document.getElementById('drillBody');
+  if (!rows.length) {
+    body.innerHTML = '<tr><td colspan="7" style="color:var(--muted);padding:12px">No items found.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map(r =>
+    `<tr>
+      <td class="id-col">${r.id}</td>
+      <td class="title-col">${r.title}</td>
+      <td style="white-space:nowrap">${r.assignee}</td>
+      <td style="white-space:nowrap;font-size:11px;color:var(--muted)">${r.ricefw}</td>
+      <td>${stateBadge(r.state)}</td>
+      <td style="white-space:nowrap;font-size:11px">${r.target_date || '—'}</td>
+      <td>${timingBadge(r)}</td>
+    </tr>`
+  ).join('');
+}
+
+function openDrill(title, rows) {
+  document.getElementById('drillTitle').textContent = title;
+  document.getElementById('drillCount').textContent = `${rows.length} items`;
+  renderTable(rows);
+  const dd = document.getElementById('drilldown');
+  dd.classList.add('open');
+  setTimeout(() => dd.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+}
+function closeDrill() { document.getElementById('drilldown').classList.remove('open'); }
+
+/* ── KPI filters ── */
+function drillFilter(type) {
+  const D = window.DASHBOARD_DATA.records;
+  const map = {
+    all:      [D,                               'All deliverables'],
+    complete: [D.filter(r => r.is_complete),    'Complete'],
+    overdue:  [D.filter(r => r.is_overdue),     'Overdue'],
+    on_track: [D.filter(r => !r.is_complete && !r.is_overdue && r.state !== 'On Hold'), 'On track'],
+    on_hold:  [D.filter(r => r.state === 'On Hold'), 'On hold'],
+  };
+  openDrill(...map[type]);
+}
+
+/* ── Build charts ── */
+function buildDashboard() {
+  const payload = window.DASHBOARD_DATA;
+  const D = payload.records;
+  const total = D.length;
+
+  /* Updated badge */
+  document.getElementById('updatedBadge').textContent = `↻ Updated ${payload.updated}`;
+
+  /* KPI cards */
+  const done   = D.filter(r => r.is_complete).length;
+  const late   = D.filter(r => r.is_overdue).length;
+  const track  = D.filter(r => !r.is_complete && !r.is_overdue && r.state !== 'On Hold').length;
+  const hold   = D.filter(r => r.state === 'On Hold').length;
+
+  document.getElementById('kTotal').textContent = total;
+  document.getElementById('kDone').textContent  = done;
+  document.getElementById('kDonePct').textContent = `${pct(done, total)}% of total`;
+  document.getElementById('kLate').textContent  = late;
+  document.getElementById('kLatePct').textContent = `${pct(late, total)}% of total`;
+  document.getElementById('kTrack').textContent = track;
+  document.getElementById('kHold').textContent  = hold;
+
+  /* ── Status donut ── */
+  const stateOrder = ['In Review','New','Complete','In Draft','In Signoff','On Hold'];
+  const stateCounts = stateOrder.map(s => D.filter(r => r.state === s).length);
+  const stateColours = stateOrder.map(s => STATE_COLORS[s]);
+
+  new Chart(document.getElementById('statusChart'), {
+    type: 'doughnut',
+    data: {
+      labels: stateOrder,
+      datasets: [{ data: stateCounts, backgroundColor: stateColours, borderWidth: 1.5, borderColor: 'rgba(128,128,128,.1)' }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} (${pct(ctx.parsed, total)}%)` } },
+      },
+      onClick: (e, els) => {
+        if (!els.length) return;
+        const s = stateOrder[els[0].index];
+        openDrill(s, D.filter(r => r.state === s));
+      },
+    },
+  });
+  makeLegend('statusLegend', stateOrder, stateColours, stateCounts, total);
+
+  /* ── On-time donut ── */
+  const timeLabels = ['Overdue', 'On track', 'Complete'];
+  const timeCounts = [late, track, done];
+  const timeColours = ['#E24B4A', '#378ADD', '#639922'];
+
+  new Chart(document.getElementById('timeChart'), {
+    type: 'doughnut',
+    data: {
+      labels: timeLabels,
+      datasets: [{ data: timeCounts, backgroundColor: timeColours, borderWidth: 1.5, borderColor: 'rgba(128,128,128,.1)' }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} (${pct(ctx.parsed, total)}%)` } },
+      },
+      onClick: (e, els) => {
+        if (!els.length) return;
+        drillFilter(['overdue', 'on_track', 'complete'][els[0].index]);
+      },
+    },
+  });
+  makeLegend('timeLegend', timeLabels, timeColours, timeCounts, total);
+
+  /* ── RICEFW donut ── */
+  const ricefwOrder = ['2 - Interface','4 - Enhancement','3 - Conversion','5 - Form','1 - Report','7 - Configuration'];
+  const ricefwCounts = ricefwOrder.map(t => D.filter(r => r.ricefw === t).length);
+  const ricefwColours = ricefwOrder.map(t => RICEFW_COLORS[t]);
+  const ricefwShort = ['Interface','Enhancement','Conversion','Form','Report','Config'];
+
+  new Chart(document.getElementById('ricefwChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ricefwShort,
+      datasets: [{ data: ricefwCounts, backgroundColor: ricefwColours, borderWidth: 1.5, borderColor: 'rgba(128,128,128,.1)' }],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, cutout: '60%',
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${ctx.parsed} (${pct(ctx.parsed, total)}%)` } },
+      },
+      onClick: (e, els) => {
+        if (!els.length) return;
+        const t = ricefwOrder[els[0].index];
+        openDrill(ricefwShort[els[0].index], D.filter(r => r.ricefw === t));
+      },
+    },
+  });
+  makeLegend('ricefwLegend', ricefwShort, ricefwColours, ricefwCounts, total);
+
+  /* ── Assignee stacked bar ── */
+  const assigneeCounts = {};
+  D.forEach(r => { assigneeCounts[r.assignee] = (assigneeCounts[r.assignee] || 0) + 1; });
+  const topAssignees = Object.entries(assigneeCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([a]) => a);
+
+  const barLabels = topAssignees.map(a => SHORT_NAMES[a] || a);
+  const allStates = ['Complete','In Signoff','In Review','In Draft','New','On Hold'];
+  const barColours = ['#639922','#7F77DD','#378ADD','#EF9F27','#888780','#E24B4A'];
+
+  const datasets = allStates.map((st, i) => ({
+    label: st,
+    data: topAssignees.map(a => D.filter(r => r.assignee === a && r.state === st).length),
+    backgroundColor: barColours[i],
+    borderWidth: 0,
+  }));
+
+  new Chart(document.getElementById('assigneeChart'), {
+    type: 'bar',
+    data: { labels: barLabels, datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { mode: 'index', intersect: false },
+      },
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { font: { size: 11 }, color: '#888780', maxRotation: 35 },
+          grid: { display: false },
+        },
+        y: {
+          stacked: true,
+          ticks: { font: { size: 11 }, color: '#888780' },
+          grid: { color: 'rgba(128,128,128,.1)' },
+        },
+      },
+      onClick: (e, els) => {
+        if (!els.length) return;
+        const a = topAssignees[els[0].index];
+        openDrill(SHORT_NAMES[a] || a, D.filter(r => r.assignee === a));
+      },
+    },
+  });
+  makeLegend('assigneeLegend', allStates, barColours, allStates.map(st => D.filter(r=>r.state===st).length), total);
+}
+
+/* ── Boot ── */
+if (window.DASHBOARD_DATA) {
+  buildDashboard();
+} else {
+  document.querySelector('.page').innerHTML =
+    '<p style="padding:2rem;color:#a32d2d">⚠ Could not load data.js — make sure it is in the same folder as index.html and run update_dashboard.py first.</p>';
+}
+</script>
+</body>
+</html>
